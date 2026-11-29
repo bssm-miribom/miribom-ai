@@ -13,8 +13,24 @@ def _mtime(path: Path):
     return datetime.fromtimestamp(path.stat().st_mtime).date().isoformat() if path.exists() else None
 
 
+def _rolling_metrics(path: Path):
+    """results/rolling_eval.csv (여러 시점 평가)의 D+1 '전체(부캉이 제외)' 행. 한 번 나눈 평가보다 이 값을 우선 씀"""
+    if not path.exists():
+        return None
+    with open(path, encoding="utf-8-sig") as f:
+        for r in csv.DictReader(f):
+            if r.get("예측") == "D+1" and r.get("구간") == "전체(부캉이 제외)":
+                return {"d1_wape": round(float(r["WAPE"]), 3), "d1_coverage": round(float(r["범위적중률"]), 3),
+                        "baseline_prev_day": round(float(r["기준 전날 WAPE"]), 3),
+                        "baseline_weekday": round(float(r["기준 요일·휴일 WAPE"]), 3), "eval": "rolling"}
+    return None
+
+
 def _scale_metrics(path: Path):
-    """results/scale_metrics.csv 의 D+1 전체 구간 WAPE (운영 모델·기준 모델)"""
+    """규모 모델 D+1 성능. results/rolling_eval.csv가 있으면 그 값, 없으면 scale_metrics.csv(한 번 나눈 평가)"""
+    rolling = _rolling_metrics(path.with_name(path.name.replace("scale_metrics", "rolling_eval")))
+    if rolling:
+        return rolling
     if not path.exists():
         return None
     out = {}
@@ -35,6 +51,8 @@ def _scale_metrics(path: Path):
             for r in csv.DictReader(f):
                 if r["예측"] == "D+1" and r["구간"] == "전체" and r[""] == "보정 후":
                     out["d1_coverage"] = round(float(r["범위적중률"]), 3)
+    if out:
+        out["eval"] = "single"
     return out or None
 
 
