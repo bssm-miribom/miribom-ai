@@ -15,7 +15,7 @@ import argparse, json, math
 import numpy as np, pandas as pd, lightgbm as lgb
 from miribom_ai.scale.config import QUANTILES, HORIZONS
 from miribom_ai.scale.demo_data import make_demo
-from miribom_ai.scale.features import build
+from miribom_ai.scale.features import build, add_weather
 from miribom_ai.scale.metrics import metrics
 from miribom_ai.paths import ROOT
 
@@ -28,10 +28,14 @@ def main(argv=None):
     ap.add_argument("--val-start"); ap.add_argument("--test-start")
     ap.add_argument("--exclude", default="2026-09-10:2026-10-05")
     ap.add_argument("--dry-run", action="store_true", help="meta json에 저장하지 않고 결과만 출력")
+    ap.add_argument("--weather", help="날씨 CSV. train --weather로 학습한 모델이면 같은 파일을 줌")
     a = ap.parse_args(argv)
 
     mdir = ROOT / "models" / ("demo" if a.demo else "")
-    df = build(make_demo() if a.demo else pd.read_csv(a.table))
+    raw = make_demo() if a.demo else pd.read_csv(a.table)
+    if a.weather:
+        raw = add_weather(raw, a.weather)
+    df = build(raw)
     dates = np.sort(df["date"].unique())
     val_start = pd.Timestamp(a.val_start) if a.val_start else pd.Timestamp(dates[int(len(dates) * 0.70)])
     test_start = pd.Timestamp(a.test_start) if a.test_start else pd.Timestamp(dates[int(len(dates) * 0.85)])

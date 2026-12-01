@@ -6,6 +6,8 @@
   "run_h1",
   "to_rest_h1",
   "log_base",
+  "rain_h1",
+  "tmax_h1",
   "ratio",
   "ratio_max3",
   "ratio_growth3",
@@ -18,7 +20,9 @@
   "rest_h1",
   "run_h1",
   "to_rest_h1",
-  "log_base"
+  "log_base",
+  "rain_h1",
+  "tmax_h1"
  ],
  "quantiles": [
   0.1,
@@ -28,7 +32,7 @@
  "worst_case": "max(q90, cal_q90 x 최근 7일 최대 검색 배수 ** surge_elasticity). 밀집도 > 5명/㎡면 2단계 (alert.judge.WORST_STAGE2)",
  "surge_elasticity": 1.0,
  "interval_cal": {
-  "c": 0.015932,
+  "c": 0.022306,
   "coverage": 0.8,
   "method": "CQR, log ratio",
   "val": [
