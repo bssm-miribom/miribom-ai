@@ -12,6 +12,7 @@
     miribom_ai.count_intent(posts_df)                                            방문 의도 분류 (torch 필요)
     miribom_ai.label_texts(["…"])                                                 문장별 의도 분류 (시연용)
     miribom_ai.model_status()                                                     모델 상태 요약
+    miribom_ai.link_keyword("부캉이", "2026-09-19")                               신규 키워드 → 후보 장소 + 신뢰도
 """
 import importlib
 
@@ -27,6 +28,7 @@ _LAZY = {
     "judge_alert": ("miribom_ai.alert.judge", "judge"),
     "LIMIT": ("miribom_ai.alert.judge", "LIMIT"),
     "model_status": ("miribom_ai.status", "model_status"),
+    "link_keyword": ("miribom_ai.keyword.live", "check"),
 }
 
 def __getattr__(name):
