@@ -33,8 +33,12 @@ def load_news_csv(path):
 
 def new_terms(docs, judge_day, known=()):
     """docs: [(날짜, 제목)] 또는 [(날짜, 제목, 검색어)] → 판정일 D 기준 신규 단어 후보 [{"단어", "어제 기사 수", "지난 28일 기사 수"}]
-    어제(D-1) 기사에 NEW_MIN_DOCS건 이상 나오고, 그 전 28일엔 NEW_MAX_PAST건 이하인 단어"""
+    어제(D-1) 기사에 NEW_MIN_DOCS건 이상 나오고, 평소 28일엔 NEW_MAX_PAST건 이하인 단어
+    '평소'(지난 28일)는 최근 WINDOW_MAX일(오늘=D-1 포함)을 뺀 그 전 28일. 직전 2일은 평소에도 오늘에도 안 셈
+    최근 며칠을 평소에 넣으면 천천히 뜨는 단어가 평소에 섞여 영영 신규가 안 됨 (28일 이동평균 문제와 같음). 부캉이 재현에서 발견해 고침"""
     D = pd.Timestamp(judge_day); base = D - pd.Timedelta(days=1)
+    past_end = base - pd.Timedelta(days=C.WINDOW_MAX - 1)          # 이 날짜 전까지만 평소
+    past_start = past_end - pd.Timedelta(days=C.BASE_DAYS)
     today, past, qcnt = Counter(), Counter(), {}
     for doc in docs:
         day, text = doc[0], doc[1]
@@ -46,7 +50,7 @@ def new_terms(docs, judge_day, known=()):
             if q:
                 for w in tk:
                     qcnt.setdefault(w, Counter())[q] += 1
-        elif base - pd.Timedelta(days=C.BASE_DAYS) <= d < base:
+        elif past_start <= d < past_end:
             past.update(tokens(text))
     known = set(known)
     out = []
