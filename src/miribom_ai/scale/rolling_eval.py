@@ -43,12 +43,17 @@ def main(argv=None):
     ap.add_argument("--start", default="2025-01"); ap.add_argument("--end", default="2026-09")
     ap.add_argument("--exclude", default="2026-09-10:2026-10-05")
     ap.add_argument("--weather", help="날씨 CSV (collect_weather.py 결과). 주면 강수량·최고기온을 입력에 넣음")
+    ap.add_argument("--test-weather", help="평가 기간에만 넣을 날씨 CSV (과거 예보). 학습은 --weather(관측), 평가는 예보 = 운영과 같은 조건")
     ap.add_argument("--tag", default="", help="결과 파일 이름 뒤에 붙일 말 (예: _weather)")
     a = ap.parse_args(argv)
     raw = pd.read_csv(a.table)
     if a.weather:
         raw = add_weather(raw, a.weather)
     df = build(raw)
+    wcols = [f"{k}_h{h}" for k in ("rain", "tmax") for h in HORIZONS]
+    test_w = None
+    if a.test_weather:
+        test_w = build(add_weather(pd.read_csv(a.table), a.test_weather))[["area", "date"] + wcols]
     ex0, ex1 = map(pd.Timestamp, a.exclude.split(":"))
     origins = pd.date_range(a.start, a.end, freq="MS")
     preds = []
@@ -64,6 +69,8 @@ def main(argv=None):
             tr = d[(d["tgt"] < t - pd.Timedelta(days=VAL_DAYS)) & ~in_ex]
             va = d[(d["tgt"] >= t - pd.Timedelta(days=VAL_DAYS)) & (d["tgt"] < t) & ~in_ex]
             te = d[(d["tgt"] >= t) & (d["tgt"] < t_end)]
+            if test_w is not None:   # 평가 기간 날씨만 예보로 바꿈 (학습·검증은 관측)
+                te = te.drop(columns=wcols).merge(test_w, on=["area", "date"], how="left")
             if te.empty or len(tr) < 500: continue
             feats = features(h, d.columns)
             pv, pt = {}, {}

@@ -17,6 +17,7 @@ from miribom_ai.scale import predict as scale
 from miribom_ai.alert.judge import judge as judge_alert
 from miribom_ai.pipeline.holiday_calendar import holiday_set
 from miribom_ai.pipeline.weather import forecast
+from miribom_ai.scale.config import HORIZONS
 
 from miribom_ai.paths import ROOT
 
@@ -100,7 +101,10 @@ def run(judge_day=None, demo=False, save=True, scenario=None):
             raise RuntimeError("NAVER_CLIENT_ID, NAVER_CLIENT_SECRET 환경변수가 없음")
     places = pd.read_csv(ROOT / "places.csv")
     results = []
-    weather, wsrc = None, None
+    # 날씨: 부산 지점 1곳 예보라 판정일마다 한 번만 받음. 대시보드용으로 D+1~3 값을 결과 맨 위에도 남김
+    weather, wsrc = forecast(judge_day) if scale.uses_weather() else ({}, "모델이 날씨를 안 씀")
+    weather_out = [{"날짜": str((judge_day + pd.Timedelta(days=h)).date()), "강수량": weather.get(f"rain_h{h}"),
+                    "최고기온": weather.get(f"tmax_h{h}")} for h in HORIZONS] if weather else []
     for _, p in places.iterrows():
         r = {"장소": p["place"], "판정일": str(judge_day.date()), "자료 기준일": str(base.date())}
         try:
@@ -119,8 +123,6 @@ def run(judge_day=None, demo=False, save=True, scenario=None):
                 r["단계"], r["이유"] = "판정 보류", "평소 방문객 값 없음 (places.csv)"
                 r["빠진 값"] = [k for k in ("base_rest", "base_work") if pd.isna(p[k])]
                 results.append(r); continue
-            if weather is None:                                   # 부산 지점 1곳 예보라 판정일마다 한 번만 받음
-                weather, wsrc = forecast(judge_day) if scale.uses_weather() else ({}, "모델이 날씨를 안 씀")
             pred, _ = scale.predict_place(s, base, hol, p["base_rest"], p["base_work"], intent=intent, weather=weather)
             if scenario and p["place"] == scenario["place"]:
                 r["실측 모델 예측"], r["가정"] = pred, SCENARIO_ASSUME
@@ -133,7 +135,8 @@ def run(judge_day=None, demo=False, save=True, scenario=None):
         if not demo: time.sleep(0.2)
 
     payload = nan_to_none({"판정일": str(judge_day.date()), "생성 시각": pd.Timestamp.now(tz="Asia/Seoul").isoformat(),
-                           "가짜 데이터": demo, "가상 시나리오": scenario, "장소": results})
+                           "가짜 데이터": demo, "가상 시나리오": scenario,
+                           "날씨": {"출처": wsrc, "예보": weather_out}, "장소": results})
     if save:
         out_dir = ROOT / "data" / "daily"; out_dir.mkdir(parents=True, exist_ok=True)
         name = f"{judge_day:%Y%m%d}{'_demo' if demo else ''}.json"

@@ -8,6 +8,9 @@
 import math, re
 import pandas as pd, requests
 from miribom_ai.scale.collect_weather import kma_key, LAT, LON
+from miribom_ai.paths import ROOT
+
+OBS = ROOT / "data" / "weather_busan_daily.csv"   # collect_weather.py 결과 사본 (기상청 ASOS 부산 159, 커밋함)
 
 KMA_URLS = {"apihub": "https://apihub.kma.go.kr/api/typ02/openApi/VilageFcstInfoService_2.0/getVilageFcst",
             "datagokr": "https://apis.data.go.kr/1360000/VilageFcstInfoService_2.0/getVilageFcst"}
@@ -37,9 +40,22 @@ def pcp_mm(v):
     nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", v)]
     return sum(nums) / len(nums) if nums else 0.0
 
+def _base_time(day):
+    """오늘 판정이면 지금 쓸 수 있는 가장 최근 발표(05시 또는 17시, 발표 15분 뒤부터). 05시 전이면 전날 23시"""
+    now = pd.Timestamp.now(tz="Asia/Seoul").tz_localize(None)
+    if day.normalize() != now.normalize():
+        return day, "0500"
+    m = now.hour * 60 + now.minute
+    if m >= 17 * 60 + 15:
+        return day, "1700"
+    if m >= 5 * 60 + 15:
+        return day, "0500"
+    return day - pd.Timedelta(days=1), "2300"
+
 def _kma(lat, lon, day, kind, key):
     nx, ny = latlon_to_grid(lat, lon)
-    p = dict(pageNo=1, numOfRows=1500, dataType="JSON", base_date=f"{day:%Y%m%d}", base_time="0500", nx=nx, ny=ny)
+    bd, bt = _base_time(day)
+    p = dict(pageNo=1, numOfRows=1500, dataType="JSON", base_date=f"{bd:%Y%m%d}", base_time=bt, nx=nx, ny=ny)
     p["authKey" if kind == "apihub" else "serviceKey"] = key
     r = requests.get(KMA_URLS[kind], params=p, timeout=30)
     if r.status_code != 200:
@@ -49,7 +65,12 @@ def _kma(lat, lon, day, kind, key):
     df["date"] = pd.to_datetime(df["fcstDate"])
     rain = df[df["category"] == "PCP"].assign(v=lambda x: x["fcstValue"].map(pcp_mm)).groupby("date")["v"].sum()
     tmax = pd.to_numeric(df[df["category"] == "TMX"].set_index("date")["fcstValue"], errors="coerce").groupby(level=0).max()
-    return rain, tmax
+    return rain, tmax, f"기상청 단기예보 {bd:%m-%d} {bt[:2]}시 발표"
+
+def _observed(day):
+    """지난 판정일(되돌려 보기·시연)은 예보를 다시 받을 수 없어 레포에 넣어 둔 부산 ASOS 관측(data/weather_busan_daily.csv)을 씀"""
+    w = pd.read_csv(OBS, parse_dates=["date"]).set_index("date")
+    return w["rain"], w["tmax"]
 
 def _open_meteo(lat, lon):
     p = dict(latitude=lat, longitude=lon, timezone="Asia/Seoul", forecast_days=5,
@@ -59,14 +80,17 @@ def _open_meteo(lat, lon):
     return pd.Series(d["precipitation_sum"], index=idx, dtype=float), pd.Series(d["temperature_2m_max"], index=idx, dtype=float)
 
 def forecast(judge_day, lat=LAT, lon=LON):
-    """판정일 D 05시 발표 예보로 {rain_h1, tmax_h1, ..., rain_h3, tmax_h3}와 출처를 돌려줌
+    """판정일 D 예보(오늘이면 최신 05시·17시 발표, 지난 날짜면 ASOS 관측)로 {rain_h1, tmax_h1, ..., rain_h3, tmax_h3}와 출처를 돌려줌
     학습이 부산 지점(159) 1곳 관측이라 기본값도 그 좌표를 씀"""
     day = pd.Timestamp(judge_day).normalize()
+    today = pd.Timestamp.now(tz="Asia/Seoul").tz_localize(None).normalize()
     kind, key = kma_key()
     src, err = None, None
-    if kind:
+    if day < today and OBS.exists():
+        rain, tmax = _observed(day); src = "기상청 ASOS 관측 (지난 날짜라 예보 대신)"
+    elif kind:
         try:
-            rain, tmax = _kma(lat, lon, day, kind, key); src = "기상청 단기예보"
+            rain, tmax, src = _kma(lat, lon, day, kind, key)
         except Exception as e:
             err = f"기상청 실패({' '.join(str(e).split())[:60]})"
     if src is None:
