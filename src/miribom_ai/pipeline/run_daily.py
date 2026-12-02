@@ -77,6 +77,24 @@ def scenario_pred(pred):
         out[h] = v if w is None else {**v, "하위10": v["중앙값"], "중앙값": w, "상위90": w}
     return out
 
+def normal_forecast(r, p, s, base, hol, intent, weather, wsrc):
+    """평상 장소도 D+1~3 방문객 범위를 같은 모델로 계산해 둠 (화면 참고용). 단계는 평상 그대로, 경보 판정에 안 씀.
+    최악 시나리오는 급증일 때만 의미가 있어 뺌. 평소 방문객 값이 없거나 계산이 실패하면 예측 없이 둠"""
+    if pd.isna(p["base_rest"]) or pd.isna(p["base_work"]):
+        return
+    try:
+        pred, _ = scale.predict_place(s, base, hol, p["base_rest"], p["base_work"], intent=intent, weather=weather)
+    except Exception as e:
+        r["예측 실패"] = f"{type(e).__name__}: {str(e)[:120]}"
+        return
+    pred = {h: {k: v for k, v in x.items() if k != "최악"} for h, x in pred.items()}
+    r["예측"], r["날씨 출처"], r["예측 용도"] = pred, wsrc, "참고 (평상: 경보 판정에 안 씀)"
+    need = ("bottleneck_m2", "peak_share", "bottleneck_share")
+    if all(not pd.isna(p.get(k)) and p.get(k) for k in need):
+        from miribom_ai.alert.judge import density
+        r["밀집도"] = {x["날짜"]: {"중앙값": round(density(x["중앙값"], p), 2), "상위90": round(density(x["상위90"], p), 2)}
+                     for x in pred.values()}
+
 def run(judge_day=None, demo=False, save=True, scenario=None):
     """judge_day: 판정일 D (기본 오늘, 한국시간). save=True면 data/daily/에 JSON도 저장
     scenario: {"place": 장소 이름, "multiplier": 배수, "start": "YYYY-MM-DD"} 가상 시나리오 (이때는 저장 안 함).
@@ -118,6 +136,7 @@ def run(judge_day=None, demo=False, save=True, scenario=None):
             r["의도"] = intent_summary(intent, base)
             if sj["판정"] != "1단계" and int(p.get("force_watch", 0) or 0) != 1:
                 r["단계"], r["이유"] = "평상", sj.get("이유", "-")
+                normal_forecast(r, p, s, base, hol, intent, weather, wsrc)
                 results.append(r); continue
             if pd.isna(p["base_rest"]) or pd.isna(p["base_work"]):
                 r["단계"], r["이유"] = "판정 보류", "평소 방문객 값 없음 (places.csv)"
